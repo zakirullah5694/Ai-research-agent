@@ -1,0 +1,92 @@
+import os
+
+from crewai import Agent, Crew, LLM, Process, Task, tool
+from ddgs import DDGS
+
+
+# Create DuckDuckGo search tool
+@tool("DuckDuckGo Search")
+def duckduckgo_search(query: str) -> str:
+    """Search the internet for research information."""
+
+    try:
+        results = DDGS().text(query, max_results=5)
+
+        if not results:
+            return "No search results found."
+
+        output = []
+
+        for result in results:
+            output.append(
+                f"Title: {result.get('title', '')}\n"
+                f"URL: {result.get('href', '')}\n"
+                f"Information: {result.get('body', '')}"
+            )
+
+        return "\n\n".join(output)
+
+    except Exception as error:
+        return f"Search error: {error}"
+
+
+# Create our AI research agent
+def create_research_agent():
+
+    llm = LLM(
+        model="groq/openai/gpt-oss-120b",
+        api_key=os.environ["GROQ_API_KEY"],
+        temperature=0.2
+    )
+
+    researcher = Agent(
+        role="AI Research Analyst",
+        goal="Research topics and write accurate reports.",
+        backstory="You are an expert internet research analyst.",
+        tools=[duckduckgo_search],
+        llm=llm,
+        verbose=False,
+        allow_delegation=False
+    )
+
+    return researcher
+
+
+# Run research
+def run_research(topic):
+
+    researcher = create_research_agent()
+
+    task = Task(
+        description=f"""
+        Research this topic: {topic}
+
+        Search the internet using DuckDuckGo.
+        Analyze the information.
+        Write a detailed report with:
+        1. Introduction
+        2. Background
+        3. Main Findings
+        4. Benefits and Challenges
+        5. Future Scope
+        6. Conclusion
+        7. References with source URLs.
+
+        Never invent facts or references.
+        """,
+
+        expected_output="A detailed research report with source URLs.",
+
+        agent=researcher
+    )
+
+    crew = Crew(
+        agents=[researcher],
+        tasks=[task],
+        process=Process.sequential,
+        verbose=False
+    )
+
+    result = crew.kickoff()
+
+    return str(result)
